@@ -4,6 +4,18 @@ terraform {
       source = "hashicorp/aws"
       version = "6.27.0"
     }
+    http = {
+      source  = "hashicorp/http"
+      version = "~> 3.4"
+    }
+    local = {
+      source  = "hashicorp/local"
+      version = "~> 2.5"
+    }
+    tls = {
+      source  = "hashicorp/tls"
+      version = "~> 4.0"
+    }
   }
 }
 
@@ -51,6 +63,17 @@ resource "aws_route_table_association" "a" {
 }
 
 
+variable "discord_token" {
+  type        = string
+  description = "Token of the Discord bot that posts the metrics"
+  sensitive   = true
+}
+
+# IPv4 of the machine running Terraform: the only address allowed to use SSH
+data "http" "myip" {
+  url = "https://checkip.amazonaws.com"
+}
+
 resource "aws_security_group" "allow_ssh" {
   name        = "allow_ssh"
   vpc_id      = aws_vpc.main.id
@@ -59,7 +82,7 @@ resource "aws_security_group" "allow_ssh" {
     from_port   = 22
     to_port     = 22
     protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
+    cidr_blocks = ["${chomp(data.http.myip.response_body)}/32"]
   }
 
   egress {
@@ -94,7 +117,9 @@ resource "aws_instance" "monitoring_server" {
   vpc_security_group_ids = [aws_security_group.allow_ssh.id]
   key_name               = aws_key_pair.kp.key_name
 
-  user_data = file("${path.module}/scripts/install_docker.sh")
+  user_data = templatefile("${path.module}/scripts/install_docker.sh", {
+    discord_token = var.discord_token
+  })
 
 
   tags = { Name = "AetherMetricsServer" }
@@ -105,6 +130,6 @@ output "instance_public_ip" {
 }
 
 output "ssh_command" {
-  description = "Команда для быстрого подключения к серверу"
+  description = "Command to connect to the server"
   value       = "ssh -i aether-key.pem ec2-user@${aws_instance.monitoring_server.public_ip}"
 }

@@ -1,8 +1,10 @@
-import os
 import asyncio
+import os
+import sys
 import time
-import psutil
+
 import discord
+import psutil
 
 # Load environment variables
 TOKEN = os.getenv("DISCORD_TOKEN")
@@ -11,7 +13,7 @@ raw_interval = os.getenv("MONITOR_INTERVAL", "30")
 # Convert interval to float with fallback
 try:
     interval = float(raw_interval)
-except:
+except ValueError:
     interval = 30.0
 
 # Thresholds for alerts
@@ -28,6 +30,7 @@ client = discord.Client(intents=intents)
 
 # Global variable to store the live metrics message
 live_message = None
+metrics_task = None
 
 async def metrics_loop():
     """Background task that updates live metrics and sends alerts if needed."""
@@ -62,7 +65,8 @@ async def metrics_loop():
 
     while not client.is_closed():
         # Collect system metrics
-        cpu = psutil.cpu_percent(interval=1)
+        # cpu_percent sleeps for a second, so keep it off the event loop
+        cpu = await asyncio.to_thread(psutil.cpu_percent, 1)
         ram = psutil.virtual_memory().percent
         ram_used = round(psutil.virtual_memory().used / (1024**3), 2)
         ram_total = round(psutil.virtual_memory().total / (1024**3), 2)
@@ -82,7 +86,7 @@ RAM: `{ram}%` (`{ram_used} / {ram_total} GB`)
                 await live_message.edit(content=live_text)
             else:
                 live_message = await channel.send(live_text)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - keep the loop alive
             print(f"Error editing/sending live message: {e}")
 
         # === HIGH LOAD ALERTS ===
@@ -108,11 +112,10 @@ CPU: `{cpu}%` | RAM: `{ram}%`
             """.strip()
 
             try:
-                # Remove "@everyone" if you don't want to ping everyone
-                await channel.send(alert_text + " @everyone")
+                await channel.send(alert_text)
                 last_alert_time = current_timestamp
                 print(f"Alert sent: {'; '.join(alert_reasons)}")
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - keep the loop alive
                 print(f"Error sending alert: {e}")
 
         await asyncio.sleep(interval)
@@ -126,8 +129,10 @@ async def on_ready():
     for g in client.guilds:
         print(f" - {g.name} (ID: {g.id})")
 
-    # Start the metrics monitoring task
-    client.loop.create_task(metrics_loop())
+    # on_ready also fires after reconnects, so start the task only once
+    global metrics_task
+    if metrics_task is None or metrics_task.done():
+        metrics_task = asyncio.create_task(metrics_loop())
 
 
 @client.event
@@ -143,7 +148,7 @@ async def on_message(message):
 # Safety check for token
 if not TOKEN:
     print("Error: DISCORD_TOKEN is not set!")
-    exit(1)
+    sys.exit(1)
 
 # Run the bot
 client.run(TOKEN)
