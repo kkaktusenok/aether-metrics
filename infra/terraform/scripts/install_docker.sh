@@ -9,4 +9,5 @@ docker run -d \
   --name aether-agent \
   --pid host \
   --restart always \
+  -e DISCORD_TOKEN='${discord_token}' \
   banemen/aether-monitor:latest

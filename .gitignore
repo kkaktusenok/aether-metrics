@@ -210,6 +210,7 @@ __marimo__/
 .terraform/
 *.tfstate
 *.tfstate.backup
+*.tfvars
 .terraform.lock.hcl
 
 # SSH Keys
